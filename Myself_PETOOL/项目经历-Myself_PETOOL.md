@@ -6,7 +6,7 @@
 ---
 
 
-## 2. 项目背景与目标
+## 1. 项目背景与目标
 
 逆向工程、恶意代码分析、PE 加壳与感染技术的学习都以「吃透 PE 结构」为第一关。现成工具（PEView、CFF Explorer）只能"看"，无法回答"改完之后文件还能不能跑"。
 
@@ -20,7 +20,7 @@
 
 ---
 
-## 3. 技术栈与工程规模
+## 2. 技术栈与工程规模
 
 - **语言/工具链**：C++（C 风格指针操作）、MSVC v143、Visual Studio 2022、`Debug/Release × Win32/x64` 四套配置
 - **依赖**：标准库 + CRT，**零第三方库、零 Windows API 封装**，PE 结构全部手工按偏移解析
@@ -32,9 +32,9 @@
 
 ---
 
-## 4. 核心功能与实现要点
+## 3. 核心功能与实现要点
 
-### 4.1 PE 结构解析引擎（`PE_tool`）
+### 3.1 PE 结构解析引擎（`PE_tool`）
 
 以「**结构体字段全部用指针，指向原始缓冲区**」的方式设计解析结果（`PE_type` 内 `e_magic / ImageBase / DataDirectory[16] / pSectionHeader` 均为指针），解析即建立"视图"，**不复制数据**。这带来一个关键收益：后续任何改写直接在视图上写指针目标即可生效，不存在"解析副本与文件内容脱节"的问题，也避免了二次序列化。
 
@@ -48,7 +48,7 @@
 
 **PE32 / PE32+ 双格式支持**：依据 `Magic`（`0x10B` / `0x20B`）动态切换字段偏移 —— 数据目录起始位置 32 位为 `+0x60`、64 位为 `+0x70`，ImageBase 偏移 `0x1C` / `0x18`。这是最容易写错、也最能体现"读懂结构而非背结构"的一处。
 
-### 4.2 地址转换：RVA → FOA（`RvaToFileOffset`）
+### 3.2 地址转换：RVA → FOA（`RvaToFileOffset`）
 
 PE 中"内存偏移（RVA）"与"文件偏移（FOA）"由节表分段映射，任何按目录项定位的操作都必须先转换。实现要点：
 
@@ -56,7 +56,7 @@ PE 中"内存偏移（RVA）"与"文件偏移（FOA）"由节表分段映射，�
 - 对**最后一节**单独用 `VirtualAddress + VirtualSize` 兜界，避免越界读出垃圾数据；
 - `RVA == 0` 短路返回 0，用"0 表示该目录为空"的约定简化调用方判断。
 
-### 4.3 双缓冲映射模型（`CopyFileBufferToImageBuffer` / `CopyImageBufferToNewBuffer`）
+### 3.3 双缓冲映射模型（`CopyFileBufferToImageBuffer` / `CopyImageBufferToNewBuffer`）
 
 这是整个工具的地基：写入磁盘的文件是"压缩"布局（节按 FileAlignment 对齐、头部与节数据顺序排列），而内存镜像是"展开"布局（节按 SectionAlignment 对齐、空洞补零）。
 
@@ -66,7 +66,7 @@ PE 中"内存偏移（RVA）"与"文件偏移（FOA）"由节表分段映射，�
 
 有了这套模型，新增节、迁移表、扩展节等操作都可以在"镜像"里用 RVA 直接做，最后统一回写，**改写的正确性与写文件的细节解耦**。
 
-### 4.4 导出表解析与整体迁移（`export_table_tool` / `move_export_table_tool`）
+### 3.4 导出表解析与整体迁移（`export_table_tool` / `move_export_table_tool`）
 
 解析导出目录（`DataDirectory[0]`）共 7 个关键字段，并遍历三张子表：
 
@@ -84,11 +84,11 @@ PE 中"内存偏移（RVA）"与"文件偏移（FOA）"由节表分段映射，�
 
 改造完成后重新调用解析函数打印全部导出函数 —— 能正确读回，即证明迁移自洽。
 
-### 4.5 基址重定位表遍历（`Relocation_table`）
+### 3.5 基址重定位表遍历（`Relocation_table`）
 
 定位 `DataDirectory[5]`，按 `PageRVA + SizeOfBlock + 若干 2 字节项` 的结构分块遍历：从每个 16 位项中拆出 **高 4 位类型（type）+ 低 12 位页内偏移**，直到遇到 `SizeOfBlock == 0` 结束。`move_Relocation_table` 中保留了对"把重定位信息一并搬移"的探索（功能未完成，见第 6 节）。
 
-### 4.6 新增可执行节（`AddSection`）—— 项目的标志性能力
+### 3.6 新增可执行节（`AddSection`）—— 项目的标志性能力
 
 在目标 EXE 上新增一个可执行节，是"改完之后程序还能跑"的终极验证。实现流程：
 
